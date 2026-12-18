@@ -124,7 +124,7 @@ class AlarmPlayer(private val context: Context) {
             mediaPlayer = mp
             true
         } catch (e: Exception) {
-            Log.w(TAG, "MediaPlayer could not play $uri", e)
+            Log.w(TAG, "MediaPlayer could not play scheme=${uri.scheme ?: "unknown"} (${e.javaClass.simpleName})")
             mp.release()
             false
         }
@@ -142,7 +142,7 @@ class AlarmPlayer(private val context: Context) {
         ringtone = r
         true
     } catch (e: Exception) {
-        Log.w(TAG, "Ringtone could not play $uri", e)
+        Log.w(TAG, "Ringtone could not play scheme=${uri.scheme ?: "unknown"} (${e.javaClass.simpleName})")
         false
     }
 

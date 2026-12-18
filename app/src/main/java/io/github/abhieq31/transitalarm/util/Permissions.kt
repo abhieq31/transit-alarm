@@ -18,10 +18,6 @@ object Permissions {
 
     fun hasPreciseLocation(context: Context) = granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
 
-    fun hasBackgroundLocation(context: Context) =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
-            granted(context, Manifest.permission.ACCESS_BACKGROUND_LOCATION)
-
     fun hasNotifications(context: Context) =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             granted(context, Manifest.permission.POST_NOTIFICATIONS)

@@ -71,7 +71,19 @@ object AlarmRepository {
     private fun load() {
         if (!file.baseFile.exists()) return
         try {
-            val root = JSONObject(String(file.readFully(), Charsets.UTF_8))
+            val raw = file.readFully()
+            var needsMigration = false
+            val jsonText = when {
+                CipherEnvelope.isEncrypted(raw) -> {
+                    String(EncryptedStore.decrypt(raw), Charsets.UTF_8)
+                }
+                raw.isNotEmpty() && raw[0] == '{'.code.toByte() -> {
+                    needsMigration = true
+                    String(raw, Charsets.UTF_8)
+                }
+                else -> return
+            }
+            val root = JSONObject(jsonText)
             val alarms = root.optJSONArray("alarms") ?: JSONArray()
             val list = (0 until alarms.length()).mapNotNull { i ->
                 runCatching { Alarm.fromJson(alarms.getJSONObject(i)) }.getOrNull()
@@ -84,8 +96,9 @@ object AlarmRepository {
             nextId = maxOf(root.optInt("nextId", 1), (list.maxOfOrNull { it.id } ?: 0) + 1)
             _alarms.value = list
             _trips.value = trips
+            if (needsMigration) save()
         } catch (e: Exception) {
-            Log.e(TAG, "Could not read saved alarms", e)
+            Log.e(TAG, "Could not read saved alarms (${e.javaClass.simpleName})")
         }
     }
 
@@ -97,11 +110,12 @@ object AlarmRepository {
             .put("trips", JSONArray().apply { _trips.value.values.forEach { put(it.toJson()) } })
         val out = file.startWrite()
         try {
-            out.write(root.toString().toByteArray(Charsets.UTF_8))
+            val encrypted = EncryptedStore.encrypt(root.toString().toByteArray(Charsets.UTF_8))
+            out.write(encrypted)
             file.finishWrite(out)
         } catch (e: Exception) {
             file.failWrite(out)
-            Log.e(TAG, "Could not save alarms", e)
+            Log.e(TAG, "Could not save alarms (${e.javaClass.simpleName})")
         }
     }
 }

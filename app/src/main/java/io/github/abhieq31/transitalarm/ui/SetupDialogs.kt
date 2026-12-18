@@ -30,7 +30,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +42,12 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.abhieq31.transitalarm.data.PlaceSearch
 import io.github.abhieq31.transitalarm.util.Permissions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun ReliabilityDialog(
@@ -67,7 +74,6 @@ fun ReliabilityDialog(
             fullScreen = Permissions.canUseFullScreen(context),
             exactAlarms = Permissions.canExactAlarms(context),
             batteryUnrestricted = Permissions.isIgnoringBatteryOptimizations(context),
-            backgroundLocation = Permissions.hasBackgroundLocation(context),
         )
     }
 
@@ -94,8 +100,8 @@ fun ReliabilityDialog(
                 )
 
                 ChecklistItem(
-                    title = "Precise location",
-                    detail = if (checks.preciseLocation) "Granted so Transit Alarm knows when you reach your stop." else "Required to track distance to your stop.",
+                    title = "Precise location (While using)",
+                    detail = if (checks.preciseLocation) "Granted so Transit Alarm knows when you reach your stop." else "Required to track distance during your trip.",
                     ok = checks.preciseLocation,
                     actionLabel = "Allow",
                     onAction = onRequestForegroundPermissions,
@@ -158,19 +164,6 @@ fun ReliabilityDialog(
                     actionLabel = "App Info",
                     onAction = { openAppDetails(context) },
                 )
-
-                ChecklistItem(
-                    title = "Background location (Optional)",
-                    detail = if (checks.backgroundLocation) {
-                        "\"Allow all the time\" is on: daily schedules auto-start hands-free."
-                    } else {
-                        "Optional: only needed if you want daily alarms to start GPS automatically in your pocket. Without it, you get a 1-tap notification to start."
-                    },
-                    ok = checks.backgroundLocation,
-                    optional = true,
-                    actionLabel = "Settings",
-                    onAction = { openAppDetails(context) },
-                )
             }
         },
         confirmButton = {
@@ -181,6 +174,10 @@ fun ReliabilityDialog(
 
 @Composable
 fun PrivacyDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var cacheCleared by remember { mutableStateOf(false) }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Privacy & Security") },
@@ -190,20 +187,37 @@ fun PrivacyDialog(onDismiss: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    "Transit Alarm is open-source and built to stay completely on your phone.",
+                    "Transit Alarm is open-source, minimal-permission, and built to stay completely on your phone.",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium,
                 )
                 Bullet("No accounts, no ads, no analytics, no Google Play Services.")
-                Bullet("Your saved stops and schedules stay in private app storage and are excluded from cloud backups and device transfers.")
-                Bullet("Network access is used only over HTTPS to load OpenStreetMap tiles and search places when you press Search or tap the map.")
-                Bullet("Audio files you pick use Android's Storage Access picker — the app never requests broad storage or media permissions.")
-                Bullet("All internal receivers and services are non-exported so other apps cannot trigger or spoof alarms.")
+                Bullet("Zero background-location permission: Android enforces that GPS can never start behind your back.")
+                Bullet("Your saved stops and schedules are encrypted at rest using Android Keystore AES-256-GCM and excluded from cloud backups and device transfers.")
+                Bullet("Network access uses strict HTTPS-only host allowlisting (OpenStreetMap tiles and explicit Nominatim search) with redirects disabled and system CAs only.")
+                Bullet("Audio files you pick use Android's Storage Access picker — the app never requests storage or media permissions.")
+                Bullet("All internal receivers, services, and secondary screens are non-exported and protected against tapjacking overlays.")
                 Spacer(Modifier.height(4.dp))
                 Text("Permissions used", style = MaterialTheme.typography.titleSmall)
-                Bullet("Location (Precise): know how close you are to your stop. Background location is optional for hands-free scheduled starts.")
-                Bullet("Notifications & Full-screen intent: show ongoing tracking status and ring over the lock screen.")
-                Bullet("Exact alarms, Wake lock & Boot completed: ring snooze/daily schedules on time and resume active trips if your phone restarts.")
+                Bullet("Location (While using the app): measures distance only while a trip is actively watched.")
+                Bullet("Notifications & Full-screen intent: shows ongoing trip status and rings over the lock screen.")
+                Bullet("Exact alarms, Wake lock & Boot completed: triggers snooze/daily 1-tap reminders on time and recovers active trips after reboot.")
+                Spacer(Modifier.height(4.dp))
+                OutlinedButton(
+                    onClick = {
+                        PlaceSearch.clearCache()
+                        scope.launch {
+                            withContext(Dispatchers.IO) {
+                                File(context.cacheDir, "osmdroid-tiles").deleteRecursively()
+                                File(context.filesDir, "osmdroid").deleteRecursively()
+                            }
+                            cacheCleared = true
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (cacheCleared) "Map cache cleared" else "Clear map tile cache")
+                }
             }
         },
         confirmButton = {
@@ -224,14 +238,13 @@ private fun ChecklistItem(
     ok: Boolean,
     actionLabel: String,
     onAction: () -> Unit,
-    optional: Boolean = false,
 ) {
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = when {
-                ok -> MaterialTheme.colorScheme.surfaceContainerLow
-                optional -> MaterialTheme.colorScheme.surfaceContainer
-                else -> MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
+            containerColor = if (ok) {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            } else {
+                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)
             },
         ),
     ) {
@@ -274,7 +287,6 @@ private data class CheckSnapshot(
     val fullScreen: Boolean,
     val exactAlarms: Boolean,
     val batteryUnrestricted: Boolean,
-    val backgroundLocation: Boolean,
 )
 
 fun openAppDetails(context: Context) {

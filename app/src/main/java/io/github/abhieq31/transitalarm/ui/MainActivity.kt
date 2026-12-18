@@ -59,10 +59,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.decorView.filterTouchesWhenObscured = true
         AlarmRepository.init(this)
         Scheduler.scheduleAll(this)
         enableEdgeToEdge()
-        handleStartIntent(intent)
+        consumePendingStart()
 
         setContent {
             TransitAlarmTheme {
@@ -132,15 +133,16 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleStartIntent(intent)
+        consumePendingStart()
     }
 
-    private fun handleStartIntent(intent: Intent?) {
-        val id = intent?.getIntExtra(EXTRA_START_ALARM_ID, -1) ?: -1
-        if (id != -1) {
-            intent?.removeExtra(EXTRA_START_ALARM_ID)
-            startWatchingAlarm(id)
-        }
+    override fun onResume() {
+        super.onResume()
+        consumePendingStart()
+    }
+
+    private fun consumePendingStart() {
+        TripStarter.PendingStart.consume()?.let { startWatchingAlarm(it) }
     }
 
     private fun startWatchingAlarm(alarmId: Int) {
@@ -180,7 +182,6 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        const val EXTRA_START_ALARM_ID = "start_alarm_id"
         private const val DEFAULT_LAT = 12.9716
         private const val DEFAULT_LON = 77.5946
     }

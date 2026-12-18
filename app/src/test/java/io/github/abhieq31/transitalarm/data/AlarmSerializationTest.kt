@@ -108,4 +108,22 @@ class AlarmSerializationTest {
         ).sanitized()
         assertEquals("android.resource://pkg/123", validResource.ringtoneUri)
     }
+
+    @Test
+    fun sanitizedStripsControlAndBidiCharsAndRejectsWhitespaceUris() {
+        val nasty = Alarm(
+            id = 5,
+            label = "Home\u202EStop\u0000\n",
+            latitude = 12.9,
+            longitude = 77.5,
+            placeName = "\u2066Silk\u200F Board\u2069",
+            ringtoneUri = "content://media/audio/1 2",
+            ringtoneTitle = "Ring\u0007Tone\u202B",
+        ).sanitized()
+
+        assertEquals("HomeStop", nasty.label)
+        assertEquals("Silk Board", nasty.placeName)
+        assertEquals("RingTone", nasty.ringtoneTitle)
+        assertNull(nasty.ringtoneUri)
+    }
 }

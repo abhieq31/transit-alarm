@@ -37,17 +37,18 @@ data class Alarm(
 
     /** Clamp every field into a safe range so a corrupted file can never crash the service. */
     fun sanitized(): Alarm = copy(
-        label = label.take(MAX_TEXT).trim(),
+        label = stripUnsafeChars(label).trim().take(MAX_TEXT),
         latitude = latitude.takeIf { it.isFinite() }?.coerceIn(-90.0, 90.0) ?: 0.0,
         longitude = longitude.takeIf { it.isFinite() }?.coerceIn(-180.0, 180.0) ?: 0.0,
-        placeName = placeName.take(MAX_TEXT).trim(),
+        placeName = stripUnsafeChars(placeName).trim().take(MAX_TEXT),
         radiusMeters = radiusMeters.coerceIn(MIN_RADIUS, MAX_RADIUS),
-        ringtoneUri = ringtoneUri?.takeIf {
-            it.length <= MAX_URI_LENGTH &&
-                !it.contains("..") &&
-                (it.startsWith("content://") || it.startsWith("android.resource://"))
+        ringtoneUri = ringtoneUri?.takeIf { uri ->
+            uri.length <= MAX_URI_LENGTH &&
+                !uri.contains("..") &&
+                uri.none { it.isWhitespace() || Character.isISOControl(it) } &&
+                (uri.startsWith("content://") || uri.startsWith("android.resource://"))
         },
-        ringtoneTitle = ringtoneTitle?.take(MAX_TEXT),
+        ringtoneTitle = ringtoneTitle?.let { stripUnsafeChars(it).trim().take(MAX_TEXT) }?.takeIf { it.isNotEmpty() },
         snoozeMinutes = snoozeMinutes.coerceIn(0, 60),
         silenceAfterMinutes = silenceAfterMinutes.coerceIn(0, 60),
         repeatDays = repeatDays.filter { it in 1..7 }.toSet(),
@@ -141,3 +142,11 @@ data class Trip(
 
 private fun JSONObject.optStringOrNull(key: String): String? =
     if (isNull(key)) null else optString(key).takeIf { it.isNotEmpty() }
+
+internal fun stripUnsafeChars(s: String): String = buildString(s.length) {
+    for (ch in s) {
+        if (Character.isISOControl(ch)) continue
+        if (ch in '\u202A'..'\u202E' || ch in '\u2066'..'\u2069' || ch == '\u200E' || ch == '\u200F') continue
+        append(ch)
+    }
+}

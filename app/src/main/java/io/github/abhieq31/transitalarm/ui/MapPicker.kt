@@ -7,10 +7,11 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.view.MotionEvent
-import androidx.core.app.ActivityCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,12 +57,14 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.abhieq31.transitalarm.BuildConfig
+import io.github.abhieq31.transitalarm.R
 import io.github.abhieq31.transitalarm.data.Place
 import io.github.abhieq31.transitalarm.data.PlaceSearch
 import io.github.abhieq31.transitalarm.util.Permissions
@@ -86,6 +89,14 @@ private val OsmHttpsTileSource = XYTileSource(
     "© OpenStreetMap contributors",
 )
 
+private class MapOverlayState(
+    val circle: Polygon,
+    val marker: Marker,
+    var lat: Double = Double.NaN,
+    var lon: Double = Double.NaN,
+    var radius: Int = -1,
+)
+
 @Composable
 fun MapPicker(
     latitude: Double,
@@ -98,6 +109,7 @@ fun MapPicker(
     val lifecycleOwner = LocalLifecycleOwner.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
+    val darkTheme = isSystemInDarkTheme()
     val userAgent = remember { "TransitAlarm/${BuildConfig.VERSION_NAME} (+https://github.com/abhieq31/transit-alarm)" }
 
     val latestLat by rememberUpdatedState(latitude)
@@ -110,11 +122,12 @@ fun MapPicker(
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var mapViewRef by remember { mutableStateOf<MapView?>(null) }
     var locating by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    val mapHeight by animateDpAsState(targetValue = if (expanded) 420.dp else 270.dp, label = "mapHeight")
 
     fun centerMap(lat: Double, lon: Double, zoom: Double? = null) {
         mapViewRef?.let { mv ->
-            if (zoom != null) mv.controller.setZoom(zoom)
-            mv.controller.animateTo(GeoPoint(lat, lon))
+            mv.controller.animateTo(GeoPoint(lat, lon), zoom ?: mv.zoomLevelDouble, 250L)
         }
     }
 
@@ -205,8 +218,8 @@ fun MapPicker(
                     centerMap(only.latitude, only.longitude, 15.5)
                     latestOnSelect(only.latitude, only.longitude, only.name)
                 }
-            } catch (e: Exception) {
-                searchError = "Search failed: check internet or enter lat, lon"
+            } catch (_: Exception) {
+                searchError = "Search failed: check internet or paste a map link / lat, lon"
             } finally {
                 searching = false
             }
@@ -237,8 +250,8 @@ fun MapPicker(
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Search stop, area, or lat, lon") },
-            placeholder = { Text("e.g. Silk Board, Bengaluru") },
+            label = { Text("Search stop, map link, or lat, lon") },
+            placeholder = { Text("e.g. Silk Board, Bengaluru or paste Maps link") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { runSearch() }),
             trailingIcon = {
@@ -311,7 +324,7 @@ fun MapPicker(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(270.dp)
+                .height(mapHeight)
                 .clip(RoundedCornerShape(16.dp)),
         ) {
             AndroidView(
@@ -319,8 +332,19 @@ fun MapPicker(
                 factory = { ctx ->
                     MapView(ctx).apply {
                         setTileSource(OsmHttpsTileSource)
+                        isTilesScaledToDpi = true
                         setMultiTouchControls(true)
+                        isFlingEnabled = true
+                        minZoomLevel = 4.0
+                        maxZoomLevel = 19.0
+                        isHorizontalMapRepetitionEnabled = true
+                        isVerticalMapRepetitionEnabled = false
+                        setScrollableAreaLimitLatitude(85.0, -85.0, 0)
                         zoomController.setVisibility(CustomZoomButtonsController.Visibility.NEVER)
+                        overlayManager.tilesOverlay.apply {
+                            loadingBackgroundColor = if (darkTheme) 0xFF1A201F.toInt() else 0xFFE8ECEB.toInt()
+                            loadingLineColor = if (darkTheme) 0xFF283230.toInt() else 0xFFD4DCDA.toInt()
+                        }
                         controller.setZoom(15.0)
                         controller.setCenter(GeoPoint(latestLat, latestLon))
 
@@ -344,6 +368,7 @@ fun MapPicker(
                         }
                         val marker = Marker(this).apply {
                             setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                            ContextCompat.getDrawable(ctx, R.drawable.ic_map_pin)?.let { icon = it }
                             setInfoWindow(null)
                         }
                         val eventsOverlay = MapEventsOverlay(object : MapEventsReceiver {
@@ -359,21 +384,40 @@ fun MapPicker(
                         overlays.add(eventsOverlay)
                         overlays.add(circle)
                         overlays.add(marker)
-                        tag = Pair(circle, marker)
+                        tag = MapOverlayState(circle, marker)
                         mapViewRef = this
                     }
                 },
                 update = { mv ->
-                    val pt = GeoPoint(latitude, longitude)
-                    @Suppress("UNCHECKED_CAST")
-                    val pair = mv.tag as? Pair<Polygon, Marker>
-                    pair?.let { (circle, marker) ->
-                        circle.points = Polygon.pointsAsCircle(pt, radiusMeters.toDouble())
-                        marker.position = pt
+                    val state = mv.tag as? MapOverlayState
+                    if (state != null && (state.lat != latitude || state.lon != longitude || state.radius != radiusMeters)) {
+                        val pt = GeoPoint(latitude, longitude)
+                        state.circle.points = Polygon.pointsAsCircle(pt, radiusMeters.toDouble())
+                        state.marker.position = pt
+                        state.lat = latitude
+                        state.lon = longitude
+                        state.radius = radiusMeters
+                        mv.invalidate()
                     }
-                    mv.invalidate()
                 },
             )
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { expanded = !expanded },
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                tonalElevation = 2.dp,
+            ) {
+                Text(
+                    text = if (expanded) "Shrink" else "Expand",
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
 
             Column(
                 modifier = Modifier

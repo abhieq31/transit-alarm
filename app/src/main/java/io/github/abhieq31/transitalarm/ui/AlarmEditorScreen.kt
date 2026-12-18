@@ -68,7 +68,6 @@ import io.github.abhieq31.transitalarm.schedule.Scheduler
 import io.github.abhieq31.transitalarm.service.AlarmPlayer
 import io.github.abhieq31.transitalarm.service.TrackingService
 import io.github.abhieq31.transitalarm.util.Format
-import io.github.abhieq31.transitalarm.util.Permissions
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -488,23 +487,14 @@ fun AlarmEditorScreen(
                     }
                 }
 
-                if (!Permissions.hasBackgroundLocation(context)) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = "At ${Format.clock(context, startHour, startMinute)}, Transit Alarm will send a 1-tap notification to start GPS. If you want it to start hands-free in your pocket, allow Location \"All the time\" in App Info.",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                            OutlinedButton(onClick = { openAppDetails(context) }) {
-                                Text("Open App Info")
-                            }
-                        }
-                    }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                ) {
+                    Text(
+                        text = "At ${Format.clock(context, startHour, startMinute)}, Transit Alarm sends a 1-tap notification to start GPS — no background-location permission required.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(12.dp),
+                    )
                 }
             }
 
