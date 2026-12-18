@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check if release already exists
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests and lint
+        if: steps.check.outputs.exists != 'true'
+        run: ./gradlew testDebugUnitTest lintDebug
+
+      - name: Build release APK
+        if: steps.check.outputs.exists != 'true'
+        env:
+          TA_KEYSTORE_BASE64: ${{ secrets.TA_KEYSTORE_BASE64 }}
+          TA_KEYSTORE_PASSWORD: ${{ secrets.TA_KEYSTORE_PASSWORD }}
+          TA_KEY_ALIAS: ${{ secrets.TA_KEY_ALIAS }}
+          TA_KEY_PASSWORD: ${{ secrets.TA_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TA_KEYSTORE_BASE64" ]; then
+            echo "$TA_KEYSTORE_BASE64" | base64 -d > /tmp/release.jks
+            export TA_KEYSTORE_PATH=/tmp/release.jks
+          fi
+          ./gradlew assembleRelease
+          rm -f /tmp/release.jks
+          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
+            cp app/build/outputs/apk/release/app-release.apk "TransitAlarm-${GITHUB_REF_NAME}.apk"
+          else
+            cp app/build/outputs/apk/release/app-release-unsigned.apk "TransitAlarm-${GITHUB_REF_NAME}-unsigned.apk"
+          fi
+          sha256sum TransitAlarm-*.apk > checksums.txt
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.exists != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            TransitAlarm-*.apk
+            checksums.txt
+          generate_release_notes: true

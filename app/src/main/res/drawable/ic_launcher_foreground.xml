@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Location pin with an alarm ring around it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="2.2"
+        android:scaleY="2.2"
+        android:translateX="27.6"
+        android:translateY="25">
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M12,2C8.13,2 5,5.13 5,9c0,5.25 7,13 7,13s7,-7.75 7,-13c0,-3.87 -3.13,-7 -7,-7zM12,11.5c-1.38,0 -2.5,-1.12 -2.5,-2.5s1.12,-2.5 2.5,-2.5 2.5,1.12 2.5,2.5 -1.12,2.5 -2.5,2.5z" />
+        <path
+            android:fillColor="#FFD54F"
+            android:pathData="M3.2,3.6L1.8,2.2C0.7,3.5 0,5.1 0,7h2c0,-1.3 0.5,-2.5 1.2,-3.4zM24,7c0,-1.9 -0.7,-3.5 -1.8,-4.8l-1.4,1.4c0.7,0.9 1.2,2.1 1.2,3.4h2z" />
+    </group>
+</vector>
