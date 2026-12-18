@@ -34,9 +34,9 @@ jobs:
 
       - name: Run unit tests and lint
         if: steps.check.outputs.exists != 'true'
-        run: ./gradlew testDebugUnitTest lintDebug
+        run: ./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
 
-      - name: Build release APK
+      - name: Build signed release APK
         if: steps.check.outputs.exists != 'true'
         env:
           TA_KEYSTORE_BASE64: ${{ secrets.TA_KEYSTORE_BASE64 }}
@@ -44,24 +44,67 @@ jobs:
           TA_KEY_ALIAS: ${{ secrets.TA_KEY_ALIAS }}
           TA_KEY_PASSWORD: ${{ secrets.TA_KEY_PASSWORD }}
         run: |
+          set -euo pipefail
           if [ -n "$TA_KEYSTORE_BASE64" ]; then
             echo "$TA_KEYSTORE_BASE64" | base64 -d > /tmp/release.jks
-            export TA_KEYSTORE_PATH=/tmp/release.jks
-          fi
-          ./gradlew assembleRelease
-          rm -f /tmp/release.jks
-          if [ -f app/build/outputs/apk/release/app-release.apk ]; then
-            cp app/build/outputs/apk/release/app-release.apk "TransitAlarm-${GITHUB_REF_NAME}.apk"
+            SIGNING_NOTE="Signed with repository release signing key."
           else
-            cp app/build/outputs/apk/release/app-release-unsigned.apk "TransitAlarm-${GITHUB_REF_NAME}-unsigned.apk"
+            PASS=$(openssl rand -hex 24)
+            keytool -genkeypair -noprompt \
+              -keystore /tmp/release.jks \
+              -storepass "$PASS" \
+              -alias transit-alarm \
+              -keypass "$PASS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Transit Alarm, OU=Open Source, O=abhieq31"
+            export TA_KEYSTORE_PASSWORD="$PASS"
+            export TA_KEY_ALIAS="transit-alarm"
+            export TA_KEY_PASSWORD="$PASS"
+            SIGNING_NOTE='Signed with an ephemeral CI build key (configure `TA_KEYSTORE_BASE64`, `TA_KEYSTORE_PASSWORD`, `TA_KEY_ALIAS`, and `TA_KEY_PASSWORD` in GitHub Secrets for persistent signing across updates).'
           fi
-          sha256sum TransitAlarm-*.apk > checksums.txt
+
+          export TA_KEYSTORE_PATH=/tmp/release.jks
+          ./gradlew assembleRelease --no-daemon --console=plain
+          rm -f /tmp/release.jks
+
+          APK_NAME="TransitAlarm-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$APK_NAME"
+          APK_SHA256=$(sha256sum "$APK_NAME" | awk '{print $1}')
+          sha256sum "$APK_NAME" > checksums.txt
+
+          CERT_SHA256="unavailable"
+          APKSIGNER=$(ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ] && [ -x "$APKSIGNER" ]; then
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$APK_NAME")
+            echo "$CERT_INFO"
+            CERT_SHA256=$(echo "$CERT_INFO" | grep -m1 'certificate SHA-256 digest:' | awk '{print $NF}')
+          fi
+
+          sed 's/^          //' > release-notes.md <<EOF
+          ## Transit Alarm ${GITHUB_REF_NAME}
+
+          Reliable, privacy-first, open-source location alarm for Android commuters.
+
+          ### Install on Android / OnePlus 12R
+          1. Download \`${APK_NAME}\` below and install it on your phone.
+          2. Open **Transit Alarm** and tap the **Settings (gear)** icon to review the **Reliability checklist**.
+          3. On **OnePlus 12R (OxygenOS)**: tap **App Info** -> **Battery usage** -> enable **Allow background activity** and **Allow auto-launch** so OxygenOS does not freeze tracking while your screen is off, and ensure **Lock-screen full-screen alarm** is enabled (Android 14+).
+
+          ### Verification
+          - **APK SHA-256**: \`${APK_SHA256}\`
+          - **Signing Certificate SHA-256 (v2/v3)**: \`${CERT_SHA256}\`
+
+          > ${SIGNING_NOTE}
+          EOF
 
       - name: Publish GitHub Release
         if: steps.check.outputs.exists != 'true'
         uses: softprops/action-gh-release@v2
         with:
+          name: Transit Alarm ${{ github.ref_name }}
+          body_path: release-notes.md
           files: |
-            TransitAlarm-*.apk
+            TransitAlarm-${{ github.ref_name }}.apk
             checksums.txt
-          generate_release_notes: true
